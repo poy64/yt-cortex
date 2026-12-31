@@ -14,7 +14,7 @@ from datetime import datetime
 from urllib.parse import quote, urlparse
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markdown_it import MarkdownIt
@@ -62,7 +62,7 @@ def ts_filter(t):
 
 
 STATUS_FR = {"queued": "En file", "fetching": "Lecture…", "transcribing": "Transcription…", "transcribed": "Transcrit",
-             "summarizing": "Résumé…", "done": "Terminé", "error": "Erreur"}
+             "summarizing": "Résumé…", "done": "Terminé", "downloading": "Téléchargement…", "error": "Erreur"}
 ACTIVE = ("queued", "fetching", "transcribing", "summarizing")
 
 templates.env.filters.update(md=md_filter, dur=dur_filter, ts=ts_filter, jl=lambda s: db.jloads(s, []))
@@ -206,6 +206,48 @@ def videos_add(urls: str = Form("")):
     if ids:
         worker.add_videos(ids)
     return back("/")
+
+
+# ------------------------------------------------------------------ audio MP3
+def _audios():
+    return db.q("SELECT * FROM audios ORDER BY created_at DESC, id DESC LIMIT 300")
+
+
+@app.get("/audio", response_class=HTMLResponse)
+def audio_page(request: Request, err: str = ""):
+    return render(request, "audio.html", audios=_audios(), err=err)
+
+
+@app.get("/partials/audios", response_class=HTMLResponse)
+def partial_audios(request: Request):
+    return render(request, "_audios.html", audios=_audios())
+
+
+@app.post("/audio/add")
+def audio_add(urls: str = Form("")):
+    ids = youtube.parse_urls(urls)
+    if not ids:
+        return back("/audio?err=" + quote("Aucune URL YouTube reconnue."))
+    worker.add_audios(ids)
+    return back("/audio")
+
+
+@app.get("/audio/{aid}/download")
+def audio_download(aid: int):
+    a = db.one("SELECT * FROM audios WHERE id=?", (aid,))
+    if not a or a["status"] != "done" or not os.path.exists(worker.audio_path(aid)):
+        return PlainTextResponse("MP3 pas prêt", status_code=404)
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", a["title"])
+    name = re.sub(r"\s+", " ", name).strip(" .")[:120] or a["yt_id"]
+    return FileResponse(worker.audio_path(aid), media_type="audio/mpeg", filename=name + ".mp3")
+
+
+@app.post("/audio/{aid}/delete")
+def audio_delete(aid: int):
+    db.run("DELETE FROM audios WHERE id=?", (aid,))
+    if os.path.exists(worker.audio_path(aid)):
+        os.remove(worker.audio_path(aid))
+    return back("/audio")
 
 
 # ------------------------------------------------------------------ page vidéo

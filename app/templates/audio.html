@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Audio — YT Cortex{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Récupérer l'audio d'une vidéo YouTube</h1>
+  {% if err %}<p class="err">{{ err }}</p>{% endif %}
+  <form method="post" action="/audio/add">
+    <textarea name="urls" rows="4" placeholder="Une URL YouTube par ligne (youtube.com/watch?v=…, youtu.be/…, shorts…)"></textarea>
+    <div class="row">
+      <button class="btn primary" type="submit">Extraire l'audio en MP3</button>
+      <span class="hint">MP3 128 kbit/s, environ 1 Mo par minute. Sans transcription ni fiche.</span>
+    </div>
+  </form>
+</section>
+
+<section class="panel">
+  <h1>Mes audios</h1>
+  <div id="list">{% include "_audios.html" %}</div>
+</section>
+
+<script>
+(function(){
+  const list = document.getElementById('list');
+  async function poll(){
+    try {
+      if (list.querySelector('.badge.b-queued,.badge.b-downloading')) {
+        const r = await fetch('/partials/audios');
+        if (r.ok) list.innerHTML = await r.text();
+      }
+    } catch(e) {}
+    setTimeout(poll, 3000);
+  }
+  setTimeout(poll, 3000);
+})();
+</script>
+{% endblock %}

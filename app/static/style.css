@@ -24,7 +24,7 @@ label.chk{display:flex;gap:8px;align-items:center;color:var(--tx)}
 .badge{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--panel2);border:1px solid var(--line);white-space:nowrap}
 .b-done{color:var(--ok);border-color:var(--ok)}.b-error{color:var(--err);border-color:var(--err)}
 .b-transcribed{color:var(--warn);border-color:var(--warn)}
-.b-queued,.b-fetching,.b-transcribing,.b-summarizing{color:var(--acc2);border-color:var(--acc2)}
+.b-downloading,.b-queued,.b-fetching,.b-transcribing,.b-summarizing{color:var(--acc2);border-color:var(--acc2)}
 .bar{display:flex;gap:10px;align-items:center;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
 .bar input{max-width:280px}
 .empty{color:var(--mut);padding:18px 0;text-align:center}

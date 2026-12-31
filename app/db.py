@@ -67,6 +67,17 @@ CREATE TABLE IF NOT EXISTS skills (
   pushed_at REAL DEFAULT 0,
   push_path TEXT DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS audios (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  yt_id TEXT UNIQUE NOT NULL,
+  title TEXT DEFAULT '',
+  channel TEXT DEFAULT '',
+  duration INTEGER DEFAULT 0,
+  size INTEGER DEFAULT 0,
+  status TEXT DEFAULT 'queued',      -- queued|downloading|done|error
+  error TEXT DEFAULT '',
+  created_at REAL
+);
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT

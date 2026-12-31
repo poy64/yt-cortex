@@ -281,6 +281,28 @@ def download_audio(yt_id: str, outdir: str) -> str:
 
 
 # --------------------------------------------------------------------------- liens
+def download_mp3(yt_id: str, outdir: str):
+    """Audio de la vidéo en MP3 128 kbit/s. Retourne (chemin, métadonnées)."""
+    url = f"https://www.youtube.com/watch?v={yt_id}"
+    last_err = ""
+    for attempt in CLIENT_ATTEMPTS:
+        p = _run(_base_args(attempt) + ["-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--audio-quality", "128K",
+                                        "--embed-metadata", "--write-info-json", "--match-filters", "!is_live",
+                                        "-o", os.path.join(outdir, "audio.%(ext)s"), url], timeout=1800)
+        path = os.path.join(outdir, "audio.mp3")
+        if p.returncode == 0:
+            if not os.path.exists(path):
+                raise YTError("Aucun fichier audio obtenu (direct en cours ?).")
+            try:
+                with open(os.path.join(outdir, "audio.info.json"), encoding="utf-8") as f:
+                    meta = json.load(f)
+            except (OSError, json.JSONDecodeError):
+                meta = {}
+            return path, meta
+        last_err = p.stderr
+    raise YTError("Téléchargement audio impossible : " + explain_error(last_err))
+
+
 def extract_links(description: str, transcript: str = ""):
     """Liens trouvés dans la description (avec leur ligne de contexte) et la transcription."""
     out, seen = [], set()

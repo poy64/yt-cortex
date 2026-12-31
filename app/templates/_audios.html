@@ -1,0 +1,17 @@
+{% if not audios %}
+<p class="empty">Aucun audio pour l'instant. Colle un lien YouTube ci-dessus.</p>
+{% endif %}
+{% for a in audios %}
+<div class="vcard">
+  <span class="thumb"><img loading="lazy" src="https://i.ytimg.com/vi/{{ a.yt_id }}/hqdefault.jpg" alt=""></span>
+  <div class="vinfo">
+    <a class="vtitle" href="https://www.youtube.com/watch?v={{ a.yt_id }}" target="_blank" rel="noopener noreferrer">{{ a.title or 'youtube.com/watch?v=' ~ a.yt_id }}</a>
+    <div class="meta">{{ a.channel }}{% if a.duration %} · {{ a.duration|dur }}{% endif %}{% if a.size %} · {{ '%.1f'|format(a.size / 1000000)|replace('.', ',') }} Mo{% endif %}</div>
+    {% if a.status == 'error' %}<div class="step err">{{ a.error[:400] }}</div>{% endif %}
+  </div>
+  {% if a.status == 'done' %}<a class="btn primary" href="/audio/{{ a.id }}/download">Télécharger le MP3</a>
+  {% else %}<span class="badge b-{{ a.status }}">{{ STATUS_FR.get(a.status, a.status) }}</span>{% endif %}
+  {% if a.status == 'error' %}<form method="post" action="/audio/add"><input type="hidden" name="urls" value="{{ a.yt_id }}"><button class="btn">Réessayer</button></form>{% endif %}
+  <form method="post" action="/audio/{{ a.id }}/delete" onsubmit="return confirm('Supprimer cet audio ?')"><button class="btn danger">Supprimer</button></form>
+</div>
+{% endfor %}

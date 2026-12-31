@@ -1,4 +1,5 @@
 """File de tâches en arrière-plan : vidéos, résumés, skills, synchronisation des chaînes."""
+import glob
 import json
 import os
 import queue
@@ -16,10 +17,11 @@ _started = False
 
 Q2: "queue.Queue" = queue.Queue()  # skills, résumés (ne bloquent pas Whisper)
 Q3: "queue.Queue" = queue.Queue()  # synchro de chaînes (lente)
+Q4: "queue.Queue" = queue.Queue()  # MP3 (n'attendent pas derrière Whisper)
 
 
 def enqueue(kind: str, ident: int, **kw):
-    (Q if kind in ("video", "upload") else Q3 if kind == "channel" else Q2).put((kind, ident, kw))
+    (Q if kind in ("video", "upload") else Q3 if kind == "channel" else Q4 if kind == "audio" else Q2).put((kind, ident, kw))
 
 
 def process_upload(vid: int, path: str, tmp: str):
@@ -151,6 +153,45 @@ def summarize_video(vid: int):
         _set(vid, status="error", error="Résumé : " + str(e)[:800], step="")
 
 
+# ------------------------------------------------------------------ audio MP3
+def audio_path(aid: int) -> str:
+    return os.path.join(db.DATA_DIR, "audio", f"{int(aid)}.mp3")
+
+
+def add_audios(yt_ids):
+    for yid in yt_ids:
+        cur = db.run("INSERT OR IGNORE INTO audios(yt_id,status,created_at) VALUES(?,?,?)", (yid, "queued", time.time()))
+        if cur.rowcount:
+            enqueue("audio", cur.lastrowid)
+            continue
+        row = db.one("SELECT id, status FROM audios WHERE yt_id=?", (yid,))
+        if row and (row["status"] == "error" or (row["status"] == "done" and not os.path.exists(audio_path(row["id"])))):
+            db.run("UPDATE audios SET status='queued', error='' WHERE id=?", (row["id"],))
+            enqueue("audio", row["id"])
+
+
+def process_audio(aid: int):
+    a = db.one("SELECT * FROM audios WHERE id=?", (aid,))
+    if not a:
+        return
+    dest = audio_path(aid)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    tmp = tempfile.mkdtemp(prefix="mp3_", dir=db.DATA_DIR)  # même volume que la destination
+    try:
+        db.run("UPDATE audios SET status='downloading', error='' WHERE id=?", (aid,))
+        path, m = youtube.download_mp3(a["yt_id"], tmp)
+        size = os.path.getsize(path)
+        os.replace(path, dest)
+        cur = db.run("UPDATE audios SET status='done', title=?, channel=?, duration=?, size=? WHERE id=?",
+                     (m.get("title") or a["yt_id"], m.get("channel") or m.get("uploader") or "", int(m.get("duration") or 0), size, aid))
+        if not cur.rowcount:  # supprimé pendant le téléchargement
+            os.remove(dest)
+    except Exception as e:  # noqa: BLE001
+        db.run("UPDATE audios SET status='error', error=? WHERE id=?", (str(e)[:900], aid))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # ------------------------------------------------------------------ chaînes
 def sync_channel(cid: int):
     ch = db.one("SELECT * FROM channels WHERE id=?", (cid,))
@@ -184,6 +225,8 @@ def _loop(q):
                 skills.build_skill(ident)
             elif kind == "channel":
                 sync_channel(ident)
+            elif kind == "audio":
+                process_audio(ident)
         except Exception:  # noqa: BLE001
             traceback.print_exc()
         finally:
@@ -215,7 +258,12 @@ def start():
         enqueue("skill", r["id"])
     for r in db.q("SELECT id FROM channels WHERE sync_status='running'"):
         enqueue("channel", r["id"])
+    for d in glob.glob(os.path.join(db.DATA_DIR, "mp3_*")):  # restes d'un téléchargement interrompu
+        shutil.rmtree(d, ignore_errors=True)
+    for r in db.q("SELECT id FROM audios WHERE status IN ('queued','downloading')"):
+        enqueue("audio", r["id"])
     threading.Thread(target=_loop, args=(Q,), daemon=True, name="worker-video").start()
     threading.Thread(target=_loop, args=(Q2,), daemon=True, name="worker-misc").start()
     threading.Thread(target=_loop, args=(Q3,), daemon=True, name="worker-channels").start()
+    threading.Thread(target=_loop, args=(Q4,), daemon=True, name="worker-audio").start()
     threading.Thread(target=_auto_sync_loop, daemon=True, name="autosync").start()

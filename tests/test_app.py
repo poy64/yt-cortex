@@ -173,3 +173,58 @@ def test_channel_host_restricted():
     import pytest
     with pytest.raises(youtube.YTError):
         youtube.resolve_channel("http://169.254.169.254/x")
+
+
+def _fake_run(tmp_calls, fail=False):
+    """Remplace yt-dlp : encode un vrai MP3 avec ffmpeg aux réglages demandés."""
+    import subprocess
+    def run(cmd, timeout=180):
+        tmp_calls.append(cmd)
+        if fail:
+            return subprocess.CompletedProcess(cmd, 1, "", "ERROR: Private video")
+        out = cmd[cmd.index("-o") + 1]
+        q = cmd[cmd.index("--audio-quality") + 1].lower()
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=2", "-b:a", q, out.replace("%(ext)s", "mp3")], check=True)
+        with open(out.replace("%(ext)s", "info.json"), "w") as f:
+            json.dump({"title": "L'été : 100% / \u00ab test \u00bb", "channel": "Chan", "duration": 2}, f)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+    return run
+
+
+def test_audio_flow(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(youtube, "_run", _fake_run(calls))
+    assert client.get("/audio").status_code == 401
+    assert 'href="/audio"' in client.get("/", headers=AUTH).text
+    r = client.post("/audio/add", data={"urls": "rien"}, headers=AUTH)
+    assert "Aucune URL YouTube reconnue" in r.text
+    client.post("/audio/add", data={"urls": "https://youtu.be/AAAAAAAAAAA"}, headers=AUTH)
+    kind, aid, _ = worker.Q4.get_nowait()
+    assert kind == "audio"
+    assert "En file" in client.get("/partials/audios", headers=AUTH).text
+    assert client.get(f"/audio/{aid}/download", headers=AUTH).status_code == 404
+    worker.process_audio(aid)
+    a = db.one("SELECT * FROM audios WHERE id=?", (aid,))
+    assert a["status"] == "done", a["error"]
+    d = client.get(f"/audio/{aid}/download", headers=AUTH)
+    assert d.status_code == 200 and d.headers["content-type"] == "audio/mpeg" and len(d.content) == a["size"]
+    assert "attachment" in d.headers["content-disposition"] and ".mp3" in d.headers["content-disposition"]
+    assert "Télécharger le MP3" in client.get("/audio", headers=AUTH).text
+    # la même URL ne relance rien ; elle n'entre pas dans la liste des vidéos à transcrire
+    client.post("/audio/add", data={"urls": "https://youtu.be/AAAAAAAAAAA"}, headers=AUTH)
+    assert worker.Q4.empty() and db.one("SELECT 1 FROM videos WHERE yt_id='AAAAAAAAAAA'") is None
+    client.post(f"/audio/{aid}/delete", headers=AUTH)
+    assert not os.path.exists(worker.audio_path(aid)) and db.one("SELECT 1 FROM audios WHERE id=?", (aid,)) is None
+
+
+def test_audio_error_and_retry(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(youtube, "_run", _fake_run(calls, fail=True))
+    worker.add_audios(["BBBBBBBBBBB"])
+    aid = worker.Q4.get_nowait()[1]
+    worker.process_audio(aid)
+    assert len(calls) == len(youtube.CLIENT_ATTEMPTS)
+    page = client.get("/audio", headers=AUTH).text
+    assert "Vidéo privée" in page and "Réessayer" in page
+    worker.add_audios(["BBBBBBBBBBB"])
+    assert worker.Q4.get_nowait()[1] == aid

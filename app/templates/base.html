@@ -11,6 +11,7 @@
   <a class="brand" href="/">▶ YT Cortex</a>
   <nav>
     <a href="/" {% if request.url.path == '/' %}class="on"{% endif %}>Vidéos</a>
+    <a href="/audio" {% if request.url.path.startswith('/audio') %}class="on"{% endif %}>Audio</a>
     <a href="/channels" {% if request.url.path.startswith('/channels') %}class="on"{% endif %}>Chaînes</a>
     <a href="/skills" {% if request.url.path.startswith('/skills') %}class="on"{% endif %}>Skills</a>
     <a href="/settings" {% if request.url.path.startswith('/settings') %}class="on"{% endif %}>Réglages</a>

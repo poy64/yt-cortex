@@ -71,6 +71,7 @@ def _base_args(client_attempt=None):
 
 # Stratégies successives (la 1re = comportement par défaut de yt-dlp).
 CLIENT_ATTEMPTS = [None, "youtube:player_client=tv", "youtube:player_client=web_embedded,mweb"]
+MP3_ATTEMPTS = [None, "youtube:player_client=android_vr"] + CLIENT_ATTEMPTS[1:]
 
 
 def _run(cmd, timeout=180):
@@ -107,6 +108,20 @@ def explain_error(stderr: str) -> str:
     if "private video" in low or "video unavailable" in low:
         return "Vidéo privée ou indisponible. Détail : " + last
     return last[:600]
+
+
+def explain_failures(errs) -> str:
+    """Résume les échecs de toutes les stratégies : la dernière seule masque souvent la vraie cause."""
+    for _, err in errs:
+        msg = explain_error(err)
+        if msg.startswith("YouTube bloque"):
+            return msg
+    out = []
+    for name, err in errs:
+        lines = [l.strip() for l in (err or "").splitlines() if l.strip()]
+        line = next((l for l in reversed(lines) if l.startswith("ERROR")), lines[-1] if lines else "erreur inconnue")
+        out.append(f"{name} : {line[:200]}")
+    return " | ".join(out)
 
 
 def fetch_metadata(url: str) -> dict:
@@ -284,8 +299,8 @@ def download_audio(yt_id: str, outdir: str) -> str:
 def download_mp3(yt_id: str, outdir: str):
     """Audio de la vidéo en MP3 128 kbit/s. Retourne (chemin, métadonnées)."""
     url = f"https://www.youtube.com/watch?v={yt_id}"
-    last_err = ""
-    for attempt in CLIENT_ATTEMPTS:
+    errs = []
+    for attempt in MP3_ATTEMPTS:
         p = _run(_base_args(attempt) + ["-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--audio-quality", "128K",
                                         "--embed-metadata", "--write-info-json", "--match-filters", "!is_live",
                                         "-o", os.path.join(outdir, "audio.%(ext)s"), url], timeout=1800)
@@ -299,8 +314,10 @@ def download_mp3(yt_id: str, outdir: str):
             except (OSError, json.JSONDecodeError):
                 meta = {}
             return path, meta
-        last_err = p.stderr
-    raise YTError("Téléchargement audio impossible : " + explain_error(last_err))
+        errs.append(((attempt or "défaut").split("=")[-1], p.stderr))
+        for f in glob.glob(os.path.join(outdir, "audio.*")):  # repartir de zéro à l'essai suivant
+            os.remove(f)
+    raise YTError("Téléchargement audio impossible : " + explain_failures(errs))
 
 
 def extract_links(description: str, transcript: str = ""):

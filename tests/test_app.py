@@ -223,8 +223,16 @@ def test_audio_error_and_retry(client, monkeypatch):
     worker.add_audios(["BBBBBBBBBBB"])
     aid = worker.Q4.get_nowait()[1]
     worker.process_audio(aid)
-    assert len(calls) == len(youtube.CLIENT_ATTEMPTS)
+    assert len(calls) == len(youtube.MP3_ATTEMPTS)
     page = client.get("/audio", headers=AUTH).text
-    assert "Vidéo privée" in page and "Réessayer" in page
+    assert "Private video" in page and "Réessayer" in page
     worker.add_audios(["BBBBBBBBBBB"])
     assert worker.Q4.get_nowait()[1] == aid
+
+
+def test_audio_error_shows_real_cause():
+    embed = "ERROR: [youtube] x: This video is unavailable. Error code: 152 - 18"
+    bot = "ERROR: [youtube] x: Sign in to confirm you're not a bot. Use --cookies"
+    assert youtube.explain_failures([("défaut", bot), ("mweb", embed)]).startswith("YouTube bloque l'IP")
+    msg = youtube.explain_failures([("défaut", "WARNING: w\nERROR: HTTP Error 403: Forbidden"), ("mweb", embed)])
+    assert "défaut : ERROR: HTTP Error 403" in msg and "152 - 18" in msg

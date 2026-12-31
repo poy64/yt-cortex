@@ -7,7 +7,7 @@
   <div class="vinfo">
     <a class="vtitle" href="https://www.youtube.com/watch?v={{ a.yt_id }}" target="_blank" rel="noopener noreferrer">{{ a.title or 'youtube.com/watch?v=' ~ a.yt_id }}</a>
     <div class="meta">{{ a.channel }}{% if a.duration %} · {{ a.duration|dur }}{% endif %}{% if a.size %} · {{ '%.1f'|format(a.size / 1000000)|replace('.', ',') }} Mo{% endif %}</div>
-    {% if a.status == 'error' %}<div class="step err">{{ a.error[:400] }}</div>{% endif %}
+    {% if a.status == 'error' %}<div class="step err">{{ a.error }}</div>{% endif %}
   </div>
   {% if a.status == 'done' %}<a class="btn primary" href="/audio/{{ a.id }}/download">Télécharger le MP3</a>
   {% else %}<span class="badge b-{{ a.status }}">{{ STATUS_FR.get(a.status, a.status) }}</span>{% endif %}
